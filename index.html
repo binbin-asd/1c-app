@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0d0f15">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>林创 · 剧本之外</title>
+<title>空盒子聊天模拟器</title>
 <style>
   :root{
     --ink:#e9eefb;
@@ -126,10 +126,10 @@
   .send svg{width:18px;height:18px;stroke:#08101f;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
   /* ---------- 弹层 ---------- */
-  .sheet{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;
+  .sheet{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:60;display:none;align-items:center;justify-content:center;
     padding:18px;background:rgba(4,6,10,.72);backdrop-filter:blur(8px)}
   .sheet.open{display:flex}
-  .card{width:min(420px,94vw);max-height:88dvh;overflow:auto;background:linear-gradient(180deg,#141a26,#0f131c);
+  .card{width:min(420px,94vw);max-height:88vh;max-height:88dvh;overflow:auto;background:linear-gradient(180deg,#141a26,#0f131c);
     border:1px solid rgba(150,180,255,.18);border-radius:20px;padding:20px;box-shadow:0 30px 70px rgba(0,0,0,.6)}
   .card h2{margin:0 0 4px;font-size:18px;font-weight:600}
   .card p.sub{margin:0 0 16px;color:var(--muted);font-size:12.5px;line-height:1.6}
@@ -193,6 +193,7 @@
   .mode-item .sw{width:8px;height:8px;border-radius:50%;flex:0 0 auto;box-shadow:0 0 8px currentColor}
   .mode-item .nm{display:block;font-size:13.5px;line-height:1.2}
   .mode-item .sb{display:block;font-size:10.5px;color:#8b97b0;margin-top:2px;line-height:1.2}
+  .mode-sep{height:1px;margin:5px 6px;background:rgba(150,180,255,.14)}
 
   /* ---------- 三人模式 ---------- */
   body.group-mode .veil{background:
@@ -232,6 +233,16 @@
     .cast-img.pos-left,.cast-img.pos-right{width:26%}
     .panel{border-radius:18px}
   }
+
+  /* ---------- 手动布局 ---------- */
+  body.layout-portrait .app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,36%) minmax(0,1fr);gap:8px}
+  body.layout-portrait .app.group{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,36%) minmax(0,1fr)}
+  body.layout-portrait .stage{padding:0 4%}
+  body.layout-portrait .cast-img.pos-center{width:56%}
+  body.layout-portrait .cast-img.pos-left,body.layout-portrait .cast-img.pos-right{width:26%}
+  body.layout-landscape .app{grid-template-columns:minmax(0,1.04fr) minmax(0,1.14fr);grid-template-rows:minmax(0,1fr)}
+  body.layout-landscape .app.group{grid-template-columns:minmax(0,1.04fr) minmax(0,1.14fr);grid-template-rows:minmax(0,1fr)}
+  body.layout-landscape .stage{padding:0}
 
   /* ---------- 小屏横屏 ---------- */
   @media (max-height:430px){
@@ -274,7 +285,7 @@
 
 <div class="gate" id="gate">
   <div class="gate-card">
-    <div class="gate-kicker">Empty Box · 剧本之外</div>
+    <div class="gate-kicker">空盒子聊天模拟器</div>
     <h3>输入访问密码</h3>
     <p>这个页面是私人的，需要密码才能进。</p>
     <input id="gate-input" type="password" placeholder="访问密码" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -421,6 +432,14 @@
     <div class="field" id="s-base-field">
       <label>接口地址（可留空）</label>
       <input id="s-base" type="text" placeholder="https://api.deepseek.com/chat/completions" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label>屏幕方向</label>
+      <div class="wchips" id="layout-chips">
+        <button class="chip" type="button" data-layout="auto">自动</button>
+        <button class="chip" type="button" data-layout="portrait">竖屏布局</button>
+        <button class="chip" type="button" data-layout="landscape">横屏布局</button>
+      </div>
     </div>
     <div class="actions">
       <button class="btn primary" id="s-save">保存</button>
@@ -683,7 +702,7 @@
   var firstRun = false;
 
   function loadCfg(){
-    var base = {key:"", name:"", model:"deepseek-flash", baseUrl:"", allowPortrait:false, outfits:{}};
+    var base = {key:"", name:"", model:"deepseek-flash", baseUrl:"", allowPortrait:false, outfits:{}, layout:"auto"};
     try { return Object.assign(base, JSON.parse(localStorage.getItem(CFG_KEY) || "{}")); }
     catch(e){ return base; }
   }
@@ -876,6 +895,7 @@
   function playGroup(lines, choices){
     lastSpeakerShown = null;
     var i = 0;
+    var lastS = "", lastT = "";
     function step(){
       if (i >= lines.length){
         playTimer = null;
@@ -887,6 +907,8 @@
         return;
       }
       var item = lines[i++];
+      if (item.s === lastS && item.t === lastT){ playTimer = setTimeout(step, 0); return; }
+      lastS = item.s; lastT = item.t;
       if (item.s) setCastActive(item.s);
       var msg = {role:"assistant", speaker:item.s, content:item.t, mood:(blushNext ? "害羞" : (item.mood || ""))};
       msgs.push(msg);
@@ -1092,6 +1114,7 @@
   async function streamChat(body, t, signal){
     var raw = "";
     var started = false;
+    var finished = false;
 
     var url = (proxy && proxy.hasKey) ? "api/chat" : (cfg.baseUrl || API_URL);
     var headers = {"Content-Type":"application/json"};
@@ -1147,6 +1170,8 @@
     finish();
 
     function finish(){
+      if (finished) return;
+      finished = true;
       if (M().group){
         var g = parseGroupReply(raw);
         t.row.remove();
@@ -1168,6 +1193,7 @@
         var p = parseReply(raw);
         if (!p.text){ p.text = "……"; }
         var lines = splitSentences(p.text);
+        lines = lines.filter(function(x, idx){ return idx === 0 || x !== lines[idx-1]; });
         if (!lines.length) lines = ["……"];
         var lmood = blushNext ? "害羞" : p.mood;
         blushNext = false;
@@ -1202,18 +1228,31 @@
     setTimeout(function(){ document.getElementById("w-key").focus(); }, 120);
   }
 
+  function applyLayout(){
+    var lay = cfg.layout || "auto";
+    document.body.classList.toggle("layout-portrait", lay === "portrait");
+    document.body.classList.toggle("layout-landscape", lay === "landscape");
+    var chips = document.querySelectorAll("#layout-chips .chip");
+    Array.prototype.forEach.call(chips, function(b){
+      b.classList.toggle("on", b.getAttribute("data-layout") === lay);
+    });
+  }
+
   function openSettings(){
-    document.getElementById("s-key").value = cfg.key || "";
-    document.getElementById("s-name").value = cfg.name || "";
-    document.getElementById("s-model").value = cfg.model || "deepseek-flash";
-    document.getElementById("s-base").value = cfg.baseUrl || "";
-    var isProxy = !!(proxy && proxy.hasKey);
-    document.getElementById("s-key-field").style.display = isProxy ? "none" : "";
-    document.getElementById("s-model-field").style.display = isProxy ? "none" : "";
-    document.getElementById("s-base-field").style.display = isProxy ? "none" : "";
-    document.getElementById("s-mode").textContent = isProxy
-      ? "服务器模式：key 在电脑/服务器上，这台手机不用填。"
-      : "直连模式：请求从这台手机直接发出去，key 只存在本机。";
+    try {
+      document.getElementById("s-key").value = cfg.key || "";
+      document.getElementById("s-name").value = cfg.name || "";
+      document.getElementById("s-model").value = cfg.model || "deepseek-flash";
+      document.getElementById("s-base").value = cfg.baseUrl || "";
+      var isProxy = !!(proxy && proxy.hasKey);
+      document.getElementById("s-key-field").style.display = isProxy ? "none" : "";
+      document.getElementById("s-model-field").style.display = isProxy ? "none" : "";
+      document.getElementById("s-base-field").style.display = isProxy ? "none" : "";
+      document.getElementById("s-mode").textContent = isProxy
+        ? "服务器模式：key 在电脑/服务器上，这台手机不用填。"
+        : "直连模式：请求从这台手机直接发出去，key 只存在本机。";
+    } catch(e){}
+    applyLayout();
     el.settings.classList.add("open");
   }
 
@@ -1238,6 +1277,14 @@
   });
 
   document.getElementById("btn-settings").addEventListener("click", openSettings);
+  Array.prototype.forEach.call(document.querySelectorAll("#layout-chips .chip"), function(b){
+    b.addEventListener("click", function(){
+      cfg.layout = b.getAttribute("data-layout");
+      saveCfg();
+      applyLayout();
+    });
+  });
+
   document.getElementById("s-close").addEventListener("click", function(){ el.settings.classList.remove("open"); });
 
   document.getElementById("s-eye").addEventListener("click", function(){
@@ -1385,6 +1432,18 @@
       });
       el.modeMenu.appendChild(b);
     });
+    var sep = document.createElement("div");
+    sep.className = "mode-sep";
+    el.modeMenu.appendChild(sep);
+    var setBtn = document.createElement("button");
+    setBtn.type = "button";
+    setBtn.className = "mode-item";
+    setBtn.textContent = "设置";
+    setBtn.addEventListener("click", function(){
+      el.modeMenu.classList.remove("open");
+      openSettings();
+    });
+    el.modeMenu.appendChild(setBtn);
   }
 
   function initCast(){
@@ -1447,7 +1506,7 @@
     el.mdot.style.background = m.accent;
     el.mdot.style.boxShadow = "0 0 8px " + m.accent;
     el.portrait.alt = m.name;
-    document.title = m.name + " · 剧本之外";
+    document.title = m.name + " · 空盒子聊天模拟器";
     el.app.classList.toggle("group", !!m.group);
 
     el.bgimg.style.opacity = "0";
@@ -1494,6 +1553,7 @@
       if (!cfg.key) firstRun = true;
     }
 
+    applyLayout();
     buildMenu();
     applyMode(modeKey);
     if (firstRun) openWelcome();
